@@ -27,7 +27,7 @@ switch:
     name: "Timer popup when done"
     icon: mdi:message-alert-outline
     optimistic: true
-    restore_mode: RESTORE_DEFAULT_ON
+    restore_mode: RESTORE_DEFAULT_OFF
     entity_category: config
     on_turn_off:
       - lambda: id(timers_plugin).popup_off();

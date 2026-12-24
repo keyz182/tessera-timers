@@ -2,9 +2,9 @@
 
 The timers and stopwatches that run on the screen live in the component (timers.cpp), one slot per tile of the layout,
 and are kept in the screen's flash so a restart picks them up where they were. A timer tile that belongs to a timer
-helper of Home Assistant starts, pauses and cancels that one instead. When `voice_assistant` is configured on the
-same screen (for example via the `voice_assist` plugin), this component enables Assist voice timers (`FEATURE_TIMERS`)
-and tracks them automatically.
+helper of Home Assistant starts, pauses and cancels that one instead. When `voice_assistant` is on the same screen (the
+`voice_assist` plugin), this component lists the voice timers it keeps. It never sets them up or rings for them: that is
+`voice_assist`'s, and a screen without anything that rings for a voice timer must not say it keeps them.
 """
 from pathlib import Path
 
@@ -71,19 +71,9 @@ async def to_code(config):
         if CONF_ALARM_VOLUME in config:
             cg.add(var.set_alarm_volume(await cg.get_variable(config[CONF_ALARM_VOLUME])))
 
-    # Auto-detect voice_assistant (e.g. from voice_assist) without breaking builds that lack it.
+    # The voice timers of voice_assistant (from voice_assist), on a screen that has it.
     va_cfg = CORE.config.get("voice_assistant")
     if isinstance(va_cfg, list):
         va_cfg = va_cfg[0] if va_cfg else None
     if isinstance(va_cfg, dict) and CONF_ID in va_cfg:
-        va_var = await cg.get_variable(va_cfg[CONF_ID])
-        cg.add(var.set_assistant(va_var))
-        for key, method in (
-            ("on_timer_started", "attach_assist_started"),
-            ("on_timer_updated", "attach_assist_updated"),
-            ("on_timer_cancelled", "attach_assist_cancelled"),
-            ("on_timer_finished", "attach_assist_finished"),
-            ("on_timer_tick", "attach_assist_tick"),
-        ):
-            if key not in va_cfg:
-                cg.add(getattr(var, method)())
+        cg.add(var.set_assistant(await cg.get_variable(va_cfg[CONF_ID])))

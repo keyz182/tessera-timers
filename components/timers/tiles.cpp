@@ -123,7 +123,7 @@ class TimerCard : public tessera::Card {
 // ============================================================================
 class OverviewTile : public tessera::Tile {
  public:
-  static constexpr int MAX_ROWS = 5;
+  static constexpr int MAX_ROWS = 12;  // a full page on the largest screens; a tile makes only the rows it has room for
 
   explicit OverviewTile(Timers *plugin) : plugin_(plugin) {}
 
@@ -143,16 +143,6 @@ class OverviewTile : public tessera::Tile {
       lv_obj_set_style_text_align(secondary_, LV_TEXT_ALIGN_CENTER, 0);
       lv_label_set_long_mode(secondary_, LV_LABEL_LONG_DOT);
 
-      const int ih = ui::line_height(Font::ICON);
-      const int vh = ui::line_height(Font::VALUE);
-      const int bh = ui::line_height(Font::BODY);
-      const int top = std::max(0, (height_ - (ih + vh + bh)) / 2);
-      lv_obj_set_pos(icon_, 0, top);
-      lv_obj_set_size(icon_, width_, ih);
-      lv_obj_set_pos(primary_, 0, top + ih);
-      lv_obj_set_size(primary_, width_, vh);
-      lv_obj_set_pos(secondary_, 0, top + ih + vh);
-      lv_obj_set_size(secondary_, width_, bh);
     } else {
       const int head_h = ui::line_height(Font::TITLE);
       const int icon_w = ui::line_height(Font::ICON_SMALL) + ui::px(4);
@@ -180,8 +170,11 @@ class OverviewTile : public tessera::Tile {
       const int row_step = line_h + bar_h + row_gap;
       visible_rows_ = std::max(1, std::min(MAX_ROWS, (avail_h + row_gap) / std::max(1, row_step)));
       const int time_w = ui::px(large ? 96 : 68);
+      time_w_ = time_w;
+      time_x_ = std::max(0, width_ - time_w);
+      pause_w_ = ui::line_height(Font::ICON_SMALL) + ui::px(2);
 
-      for (int i = 0; i < MAX_ROWS; ++i) {
+      for (int i = 0; i < visible_rows_; ++i) {
         const int y = row_top + i * row_step;
         Row &r = rows_[i];
         r.name = ui::label(c.parent, Font::BODY_LARGE, theme::INK);
@@ -193,6 +186,14 @@ class OverviewTile : public tessera::Tile {
         lv_obj_set_style_text_align(r.time, LV_TEXT_ALIGN_RIGHT, 0);
         lv_obj_set_pos(r.time, std::max(0, width_ - time_w), y);
         lv_obj_set_size(r.time, time_w, line_h);
+
+        // Beside the time of a timer that is paused, where the word itself does not fit.
+        const int ph = ui::line_height(Font::ICON_SMALL);
+        r.pause = ui::label(c.parent, Font::ICON_SMALL, theme::MUTED);
+        lv_obj_set_pos(r.pause, 0, y + (line_h - ph) / 2);
+        lv_obj_set_size(r.pause, ph, ph);
+        ui::set_text(r.pause, ui::icon(ICON_PAUSE));
+        set_hidden(r.pause, true);
 
         r.track = ui::block(c.parent, theme::TRACK);
         lv_obj_set_pos(r.track, 0, y + line_h + ui::px(2));
@@ -221,6 +222,7 @@ class OverviewTile : public tessera::Tile {
     if (empty_) ui::set_color(empty_, theme::MUTED);
     for (auto &r : rows_) {
       if (r.name) ui::set_color(r.name, theme::INK);
+      if (r.pause) ui::set_color(r.pause, theme::MUTED);
       if (r.track) lv_obj_set_style_bg_color(r.track, ui::color(theme::TRACK), 0);
     }
     paint();
@@ -237,12 +239,42 @@ class OverviewTile : public tessera::Tile {
 
  private:
   struct Row {
-    lv_obj_t *name{}, *time{}, *track{}, *fill{};
+    lv_obj_t *name{}, *pause{}, *time{}, *track{}, *fill{};
   };
 
+  // One cell: the time as large as fits above the name, then an icon over them where there is room left.
+  void lay_out_compact(const std::string &main, const std::string &sub) {
+    const int sub_h = sub.empty() ? 0 : ui::line_height(Font::BODY);
+    Font font = Font::BODY;
+    for (Font f : {Font::VALUE, Font::HEADLINE, Font::TITLE, Font::BODY_LARGE}) {
+      if (ui::text_width(main, f) > width_ || ui::line_height(f) + sub_h > height_) continue;
+      font = f;
+      break;
+    }
+    const int main_h = ui::line_height(font);
+    const int left = height_ - main_h - sub_h;
+    const bool big = left >= ui::line_height(Font::ICON), any = big || left >= ui::line_height(Font::ICON_SMALL);
+    const Font icon_font = big ? Font::ICON : Font::ICON_SMALL;
+    const int icon_h = any ? ui::line_height(icon_font) : 0;
+    const int top = std::max(0, (left - icon_h) / 2);
+    set_hidden(icon_, !any);
+    ui::set_font(icon_, icon_font);
+    lv_obj_set_pos(icon_, 0, top);
+    lv_obj_set_size(icon_, width_, std::max(1, icon_h));
+    ui::set_font(primary_, font);
+    ui::set_text(primary_, main);
+    lv_obj_set_pos(primary_, 0, top + icon_h);
+    lv_obj_set_size(primary_, width_, main_h);
+    set_hidden(secondary_, sub.empty());
+    ui::set_text(secondary_, sub);
+    lv_obj_set_pos(secondary_, 0, top + icon_h + main_h);
+    lv_obj_set_size(secondary_, width_, std::max(1, sub_h));
+  }
+
   void paint() {
-    OverviewItem items[MAX_ROWS + 4];
-    const int count = plugin_->collect_overview(items, MAX_ROWS + 4);
+    // As many as there are rows; `count` is every timer, also those that do not fit.
+    OverviewItem items[MAX_ROWS];
+    const int count = plugin_->collect_overview(items, visible_rows_);
     const bool done = count > 0 && items[0].run == Run::DONE;
     ui::set_card_color(done ? CardColor::ORANGE : CardColor::NONE);
 
@@ -250,36 +282,29 @@ class OverviewTile : public tessera::Tile {
       if (count == 0) {
         ui::set_text(icon_, ui::icon(ICON_TIMER));
         ui::set_tone(icon_, Tone::NORMAL, theme::MUTED);
-        ui::set_font(primary_, Font::TITLE);
-        ui::set_text(primary_, plugin_->text("no_timers"));
-        ui::set_text(secondary_, "");
+        lay_out_compact(plugin_->text("no_timers"), "");
         return;
       }
       const OverviewItem &first = items[0];
       ui::set_text(icon_, ui::icon(first.run == Run::DONE ? ICON_RINGING : (first.run == Run::RUNNING ? ICON_TIMER : ICON_PAUSE)));
-      ui::set_tone(icon_, first.run == Run::DONE ? Tone::ALERT : (first.run == Run::RUNNING ? Tone::BUSY : Tone::NORMAL),
-                   theme::MUTED);
+      ui::set_tone(icon_, first.run == Run::DONE ? Tone::ALERT : Tone::NORMAL,
+                   first.run == Run::RUNNING ? theme::INK : theme::MUTED);
       const std::string main_txt = first.run == Run::DONE ? plugin_->text("done") : clock_of(first.remaining_s);
-      Font f = Font::VALUE;
-      if (ui::text_width(main_txt, f) > width_) f = Font::HEADLINE;
-      if (ui::text_width(main_txt, f) > width_) f = Font::TITLE;
-      ui::set_font(primary_, f);
-      ui::set_text(primary_, main_txt);
-
       std::string sub = first.label[0] ? first.label : plugin_->text("timer");
       if (count > 1) sub += " (+" + std::to_string(count - 1) + ")";
-      ui::set_text(secondary_, sub);
+      lay_out_compact(main_txt, sub);
       return;
     }
 
     ui::set_text(icon_, ui::icon(done ? ICON_RINGING : ICON_TIMER));
-    ui::set_tone(icon_, done ? Tone::ALERT : (count ? Tone::BUSY : Tone::NORMAL), theme::MUTED);
+    ui::set_tone(icon_, done ? Tone::ALERT : Tone::NORMAL, count ? theme::INK : theme::MUTED);
 
     if (count == 0) {
       ui::set_text(badge_, "");
       set_hidden(empty_, false);
       for (int i = 0; i < MAX_ROWS; ++i) {
         set_hidden(rows_[i].name, true);
+        set_hidden(rows_[i].pause, true);
         set_hidden(rows_[i].time, true);
         set_hidden(rows_[i].track, true);
       }
@@ -287,21 +312,26 @@ class OverviewTile : public tessera::Tile {
     }
 
     set_hidden(empty_, true);
+    const std::string more = count > visible_rows_ ? "+" + std::to_string(count - visible_rows_) : "";
     if (done) {
-      ui::set_text(badge_, plugin_->text("done"));
+      ui::set_text(badge_, more.empty() ? std::string(plugin_->text("done")) : std::string(plugin_->text("done")) + " " + more);
       ui::set_tone(badge_, Tone::ALERT, theme::MUTED);
+    } else if (!more.empty()) {
+      ui::set_text(badge_, more);
+      ui::set_tone(badge_, Tone::NORMAL, theme::INK);
     } else if (count == 1) {
       ui::set_text(badge_, plugin_->text("active_one"));
-      ui::set_tone(badge_, Tone::BUSY, theme::MUTED);
+      ui::set_tone(badge_, Tone::NORMAL, theme::INK);
     } else {
       ui::set_text(badge_, tessera::format(plugin_->text("active_many"), static_cast<long>(count)));
-      ui::set_tone(badge_, Tone::BUSY, theme::MUTED);
+      ui::set_tone(badge_, Tone::NORMAL, theme::INK);
     }
 
     for (int i = 0; i < MAX_ROWS; ++i) {
       Row &r = rows_[i];
       if (i >= visible_rows_ || i >= count) {
         set_hidden(r.name, true);
+        set_hidden(r.pause, true);
         set_hidden(r.time, true);
         set_hidden(r.track, true);
         continue;
@@ -310,18 +340,28 @@ class OverviewTile : public tessera::Tile {
       set_hidden(r.name, false);
       set_hidden(r.time, false);
       set_hidden(r.track, false);
+      const bool paused = t.run == Run::PAUSED;
+      set_hidden(r.pause, !paused);
+      lv_obj_set_width(r.name, std::max(1, time_x_ - ui::px(6) - (paused ? pause_w_ : 0)));
 
       ui::set_text(r.name, t.label[0] ? t.label : plugin_->text("timer"));
       if (t.run == Run::DONE) {
+        lv_obj_set_x(r.time, time_x_);
+        lv_obj_set_width(r.time, time_w_);
         ui::set_text(r.time, plugin_->text("done"));
         ui::set_tone(r.time, Tone::ALERT, theme::INK);
         ui::set_fill(r.fill, Tone::ALERT, theme::ACCENT);
         lv_obj_set_width(r.fill, width_);
       } else {
-        std::string txt = clock_of(t.remaining_s);
-        if (t.run == Run::PAUSED) txt = std::string(plugin_->text("paused")) + " " + txt;
+        const std::string txt = clock_of(t.remaining_s);
+        // The time's label no wider than the time, so the pause icon stands beside it.
+        const int tw = paused ? std::min(time_w_, ui::text_width(txt, Font::BODY_LARGE) + ui::px(2)) : time_w_;
+        lv_obj_set_x(r.time, time_x_ + time_w_ - tw);
+        lv_obj_set_width(r.time, tw);
+        if (paused) lv_obj_set_x(r.pause, std::max(0, time_x_ + time_w_ - tw - pause_w_));
         ui::set_text(r.time, txt);
-        ui::set_tone(r.time, t.run == Run::RUNNING ? Tone::BUSY : Tone::NORMAL, theme::MUTED);
+        // The amber of a running timer is for its bar: as text it is too faint on white.
+        ui::set_tone(r.time, Tone::NORMAL, paused ? theme::MUTED : theme::INK);
         ui::set_fill(r.fill, t.run == Run::RUNNING ? Tone::BUSY : Tone::NORMAL, theme::MUTED);
         const int fw = t.total_s > 0
                            ? std::max(0, std::min(width_, static_cast<int>(static_cast<uint64_t>(width_) * t.remaining_s / t.total_s)))
@@ -332,7 +372,7 @@ class OverviewTile : public tessera::Tile {
   }
 
   Timers *plugin_;
-  int tile_{-1}, width_{0}, height_{0}, visible_rows_{1};
+  int tile_{-1}, width_{0}, height_{0}, visible_rows_{1}, time_w_{0}, time_x_{0}, pause_w_{0};
   bool compact_{false};
   lv_obj_t *icon_{}, *header_{}, *badge_{}, *primary_{}, *secondary_{}, *empty_{};
   Row rows_[MAX_ROWS]{};
@@ -343,7 +383,7 @@ class OverviewTile : public tessera::Tile {
 // ============================================================================
 class OverviewCard : public tessera::Card {
  public:
-  static constexpr int MAX_ROWS = 6;
+  static constexpr int MAX_ROWS = 12;
 
   explicit OverviewCard(Timers *plugin) : plugin_(plugin) {}
 
@@ -371,17 +411,20 @@ class OverviewCard : public tessera::Card {
     footer_y_ = footer_y;
     gap_ = gap;
 
-    const int list_h = std::max(1, (plugin_->has_assistant() ? hint_y : footer_y) - gap);
+    // The line under the list is always there: it says how many timers do not fit.
+    const int list_h = std::max(1, hint_y - gap);
     const int card_pad = ui::px(large ? 10 : 6);
     const int bar_h = ui::px(large ? 5 : 4);
     const int line_h = ui::line_height(Font::TITLE);
-    const int row_h = line_h + bar_h + card_pad * 2;
+    // A row is as high as its round keys, with the bar under them.
+    const int act_d = std::max(ui::px(28), line_h);
+    const int text_y = card_pad + (act_d - line_h) / 2;
+    const int row_h = act_d + ui::px(4) + bar_h + card_pad * 2;
     const int row_step = row_h + ui::px(large ? 8 : 6);
     visible_rows_ = std::max(1, std::min(MAX_ROWS, (list_h + ui::px(6)) / std::max(1, row_step)));
-    const int act_d = std::max(ui::px(28), line_h);
     const int time_w = ui::px(large ? 116 : 84);
 
-    for (int i = 0; i < MAX_ROWS; ++i) {
+    for (int i = 0; i < visible_rows_; ++i) {
       Row &r = rows_[i];
       const int y = i * row_step;
       r.box = ui::block(c.parent, theme::CARD);
@@ -390,7 +433,7 @@ class OverviewCard : public tessera::Card {
 
       const int iw = ui::line_height(Font::ICON_SMALL);
       r.icon = ui::label(r.box, Font::ICON_SMALL, theme::ACCENT);
-      lv_obj_set_pos(r.icon, card_pad, card_pad + std::max(0, (line_h - iw) / 2));
+      lv_obj_set_pos(r.icon, card_pad, card_pad + std::max(0, (act_d - iw) / 2));
       lv_obj_set_size(r.icon, iw + ui::px(4), iw);
 
       const int cancel_x = width_ - card_pad - act_d;
@@ -409,18 +452,18 @@ class OverviewCard : public tessera::Card {
       r.time_x_no_btns = width_ - card_pad - time_w;
       r.time = ui::label(r.box, Font::TITLE, theme::INK);
       lv_obj_set_style_text_align(r.time, LV_TEXT_ALIGN_RIGHT, 0);
-      lv_obj_set_pos(r.time, r.time_x_with_btns, card_pad);
+      lv_obj_set_pos(r.time, r.time_x_with_btns, text_y);
       lv_obj_set_size(r.time, time_w, line_h);
 
       r.name_x = card_pad + iw + ui::px(8);
       r.name = ui::label(r.box, Font::TITLE, theme::INK);
       lv_label_set_long_mode(r.name, LV_LABEL_LONG_DOT);
-      lv_obj_set_pos(r.name, r.name_x, card_pad);
+      lv_obj_set_pos(r.name, r.name_x, text_y);
       lv_obj_set_size(r.name, std::max(1, r.time_x_with_btns - r.name_x - ui::px(6)), line_h);
 
       r.track_w = std::max(1, width_ - 2 * card_pad);
       r.track = ui::block(r.box, theme::TRACK);
-      lv_obj_set_pos(r.track, card_pad, card_pad + line_h + ui::px(4));
+      lv_obj_set_pos(r.track, card_pad, card_pad + act_d + ui::px(4));
       lv_obj_set_size(r.track, r.track_w, bar_h);
 
       r.fill = ui::block(r.track, theme::ACCENT);
@@ -501,10 +544,12 @@ class OverviewCard : public tessera::Card {
   };
 
   void paint() {
-    count_ = std::min(visible_rows_, plugin_->collect_overview(items_, MAX_ROWS));
+    const int total = plugin_->collect_overview(items_, visible_rows_);
+    count_ = std::min(visible_rows_, total);
     const bool has_assist = plugin_->has_assistant();
     const bool has_done = plugin_->any_done();
-    set_hidden(hint_, !has_assist);
+    set_hidden(hint_, !has_assist && total <= count_);
+    ui::set_text(hint_, total > count_ ? "+" + std::to_string(total - count_) : std::string(plugin_->text("voice_hint")));
     set_hidden(ask_btn_, !has_assist);
     set_hidden(dismiss_btn_, !has_done);
 
@@ -563,13 +608,13 @@ class OverviewCard : public tessera::Card {
         lv_obj_set_width(r.fill, r.track_w);
         if (controllable) ui::set_text(r.toggle_lbl, ui::icon(ICON_CLOSE));
       } else {
-        const uint32_t ic = t.source == OverviewItem::ASSIST ? ICON_MIC : (t.run == Run::RUNNING ? ICON_TIMER : ICON_PAUSE);
+        const uint32_t ic = t.run == Run::PAUSED ? ICON_PAUSE : (t.source == OverviewItem::ASSIST ? ICON_MIC : ICON_TIMER);
         ui::set_text(r.icon, ui::icon(ic));
-        ui::set_tone(r.icon, t.run == Run::RUNNING ? Tone::BUSY : Tone::NORMAL, theme::MUTED);
-        std::string txt = clock_of(t.remaining_s);
-        if (t.run == Run::PAUSED) txt = std::string(plugin_->text("paused")) + " · " + txt;
-        ui::set_text(r.time, txt);
-        ui::set_tone(r.time, t.run == Run::RUNNING ? Tone::BUSY : Tone::NORMAL, theme::MUTED);
+        // The amber of a running timer is for its bar: as text it is too faint on white.
+        const theme::Role ink = t.run == Run::RUNNING ? theme::INK : theme::MUTED;
+        ui::set_tone(r.icon, Tone::NORMAL, ink);
+        ui::set_text(r.time, clock_of(t.remaining_s));
+        ui::set_tone(r.time, Tone::NORMAL, ink);
         ui::set_fill(r.fill, t.run == Run::RUNNING ? Tone::BUSY : Tone::NORMAL, theme::MUTED);
         const int fw = t.total_s > 0
                            ? std::max(0, std::min(r.track_w, static_cast<int>(static_cast<uint64_t>(r.track_w) * t.remaining_s / t.total_s)))

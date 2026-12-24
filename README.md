@@ -1,6 +1,6 @@
 # Timers
 
-A kitchen timer, a stopwatch, and Home Assistant Assist voice timer support on a Tessera screen. You set a kitchen timer with four keys that add time (**+10s**, **+1m**, **+10m** and **+1h**) and start it, or create multiple named timers by voice when **Voice assistant (`voice_assist`)** is installed on the same screen.
+A kitchen timer, a stopwatch, and a list of all timers on a Tessera screen. You set a kitchen timer with four keys that add time (**+10s**, **+1m**, **+10m** and **+1h**) and start it. With **Voice assistant (`voice_assist`)** on the same screen, the list also shows the timers you set by voice.
 
 The kitchen timer runs on the screen itself, or as a `timer` helper of Home Assistant, so the same timer shows on your phone and in your automations. The stopwatch runs on the screen and keeps the last three laps. Both keep running through a restart of the screen. The **All timers** tile combines active screen, helper, and Assist voice timers into one live multi-timer view.
 
@@ -9,7 +9,7 @@ The kitchen timer runs on the screen itself, or as a `timer` helper of Home Assi
 1. In Tessera, open Plugins and choose **Timers**, or choose **Add with a link** and paste
    `https://github.com/Heronimonimo/tessera-timers`.
 2. Tick the screen and apply. The screen builds once.
-   - If the screen also runs **Voice assistant (`voice_assist`)**, Timers automatically enables Assist voice timers (`FEATURE_TIMERS`) and listens for started, updated, cancelled, and finished voice timers.
+   - Voice timers need **Voice assistant (`voice_assist`)** 0.5.0 or newer on the same screen. There is nothing to set up in Timers.
 3. In Layout, place the **Timer**, **Stopwatch**, or **All timers** tile from the library's Plugins group.
 4. Only for a timer you want in Home Assistant too: make a timer helper first (Settings, Devices & services, Helpers,
    Create helper, Timer), then choose it as the Timer tile's entity in the inspector. Leave the entity empty for a
@@ -23,11 +23,13 @@ The kitchen timer runs on the screen itself, or as a `timer` helper of Home Assi
   - **1x2**: the ring, **+1m** and **+10m**, and the two keys that act.
   - **2x2 and up, and the card**: the ring beside all four add keys, with Reset or Cancel and Start or Pause.
 - **All timers (`1×1` to `4×3`, or full page)**:
-  - Shows all active, paused, and finished timers (Assist voice timers, HA timer helpers, and screen timers) with live countdowns and progress bars, sorted by soonest to finish.
+  - Shows screen timers, Home Assistant timer helpers and voice timers with live countdowns and progress bars. Finished timers come first, then the timer that ends soonest. **+2** means that two more timers do not fit.
+  - A Home Assistant timer helper shows only if it has a **Timer** tile on the same screen.
   - Tapping opens the **All timers** card, where you can pause/resume/cancel screen or helper timers, stop ringing timers, or tap **Ask Assist** to speak a voice timer command.
 - **When a timer finishes**:
-  - By default, a global popup (**Show popup when a timer is done**) wakes the screen over any page or screensaver, shows the finished timer name(s), and rings until you tap **Stop** (or for up to 60 seconds).
-  - On a screen with a speaker, **Timer alarm volume** raises the speaker volume to at least the configured percentage while ringing (`0%` follows the screen's current volume).
+  - The timer shows **Done** until you tap **Stop**, or for half an hour. On a screen with a speaker it rings for up to 60 seconds.
+  - A timer on the screen opens its card. If you turn on **Show popup when a timer is done**, a popup wakes the screen over any page or screensaver instead, also for a timer helper. **Stop** in the popup stops every finished timer. If the popup closes another way, only the sound stops and the timers stay on **Done**.
+  - `voice_assist` shows its own popup and rings when a voice timer finishes.
 
 The stopwatch: Start, Pause and Resume; **Lap** while it runs, **Reset** while it is paused. The tile shows the newest
 lap, the larger tiles and the card the last three.
@@ -43,18 +45,18 @@ Every tile at every size on the four screens of the bench: [renders/overview.png
 ## In the top bar
 
 In Layout, open a page's top bar and add **Running timer** or **Running stopwatch** from the plugins. They show only
-while a timer or a stopwatch runs (including Assist voice timers), in whole minutes ("6 min", "1 h 05"): the top bar looks again every five seconds,
+while a timer or a stopwatch runs (including voice timers), in whole minutes ("6 min", "1 h 05"): the top bar looks again every five seconds,
 so the tile and the card keep the seconds. A timer that is done shows a red bell and Done. With several timers the bar
 shows the one that ends first, with several stopwatches the one that runs longest.
 
 ## Settings
 
 On a screen with a speaker (from its board, such as the reTerminal D1001, or from another plugin) the plugin's details
-also have the part **Ring when a timer is done**, on by default, the **Timer sound** switch, and **Timer alarm volume** (0–100%, where 0% follows the screen's own volume and higher values raise the speaker volume while ringing).
+also have the part **Ring when a timer is done**, on by default, the **Timer sound** switch, and **Timer alarm volume** (0–100%). At 0%, the default, the alarm rings at the screen's own volume and mixes with music. A higher value raises the volume to at least that level while the timer rings. Music then stops, and the alarm waits while the voice assistant or a doorbell uses the speaker.
 
 On the screen's Plugins tab, the plugin's details, **Settings**:
 
-- **Show popup when a timer is done**: wakes the screen and opens a dismissible popup over any page when any timer finishes (on by default).
+- **Show popup when a timer is done**: wakes the screen and opens a popup over any page when a screen or helper timer finishes (off by default).
 - **Open the timer when it is done**: if the popup is turned off, a timer on the screen opens its card when the time is up (on by default).
 
 Home Assistant also gets a **Timer done** binary sensor of the screen: on while a timer of the screen is done. Use it
@@ -78,7 +80,7 @@ actions:
       entity_id: script.eggs_alarm
 ```
 
-Timers that run on the screen itself or via Assist voice commands have no helper entity id, so only the binary sensor counts them.
+Timers that run on the screen itself have no helper entity id, so only the binary sensor counts them. Neither sensor counts voice timers; use the **Timer ringing** switch of `voice_assist` for those.
 
 The **Silence timers** button of the screen does what Stop does on every timer of the screen that is done: the ringing
 stops and the timer goes back to idle, while running timers run on. Press it from an automation that stopped its own

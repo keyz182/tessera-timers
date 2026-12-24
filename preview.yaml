@@ -1,5 +1,6 @@
 # What tools/preview.py shows (docs/PREVIEW.md): a pasta timer of Home Assistant that runs, an oven timer that is
-# paused, a timer on the screen waiting for its time, a stopwatch, and the All timers overview. Moments are made from the time of the render.
+# paused, a timer on the screen waiting for its time, a stopwatch, and the All timers overview with more timers than fit.
+# Moments are made from the time of the render.
 tiles:
   - tile: timer
     name: Pasta
@@ -11,12 +12,32 @@ tiles:
   - tile: timer
     name: Kitchen
     sizes: [1x1, 2x1, 1x2, 2x2]
+  - tile: timer
+    name: Eggs
+    entity: timer.eggs
+    sizes: [1x1]
+  - tile: timer
+    name: Bread
+    entity: timer.bread
+    sizes: [1x1]
+  - tile: timer
+    name: Laundry
+    entity: timer.laundry
+    sizes: [1x1]
+  - tile: timer
+    name: Rice
+    entity: timer.rice
+    sizes: [1x1]
+  - tile: timer
+    name: Tea
+    entity: timer.tea
+    sizes: [1x1]
   - tile: stopwatch
     name: Stopwatch
     sizes: [1x1, 2x1, 1x2, 2x2]
   - tile: overview
     name: All timers
-    sizes: [1x1, 2x1, 2x2]
+    sizes: [1x1, 2x1, 2x2, full]
 
 states:
   timer.pasta:
@@ -32,6 +53,42 @@ states:
       friendly_name: Oven
       duration: "0:25:00"
       remaining: "0:12:30"
+
+  timer.eggs:
+    state: active
+    attributes:
+      friendly_name: Eggs
+      duration: "0:06:00"
+      remaining: "0:06:00"
+      finishes_at: "{now+130s}"
+  timer.bread:
+    state: paused
+    attributes:
+      friendly_name: Bread
+      duration: "0:45:00"
+      remaining: "0:08:20"
+  timer.laundry:
+    state: active
+    attributes:
+      friendly_name: Laundry
+      duration: "1:30:00"
+      remaining: "1:30:00"
+      finishes_at: "{now+4350s}"
+  timer.rice:
+    state: active
+    attributes:
+      friendly_name: Rice
+      duration: "0:12:00"
+      remaining: "0:12:00"
+      finishes_at: "{now+655s}"
+  # The last tile, and the first to end: All timers must still show it first.
+  timer.tea:
+    state: active
+    attributes:
+      friendly_name: Tea
+      duration: "0:04:00"
+      remaining: "0:04:00"
+      finishes_at: "{now+118s}"
 
 cards:
   - { card: timer, entity: timer.pasta }

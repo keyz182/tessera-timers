@@ -10,9 +10,6 @@
 #include "esphome/components/smart_display/plugin_api.h"
 #include "esphome/components/smart_display/plugin_sound.h"   // empty on a screen without a speaker
 #ifdef USE_VOICE_ASSISTANT
-#include <functional>
-#include <utility>
-#include "esphome/core/automation.h"
 #include "esphome/components/voice_assistant/voice_assistant.h"
 #endif
 #include "face.h"
@@ -44,14 +41,6 @@ struct Helper {
   uint32_t duration_s = 0, remaining_s = 0, finishes_at = 0;
 };
 
-struct AssistDone {
-  bool active = false;
-  char id[48] = {};
-  char name[64] = {};
-  uint32_t total_s = 0;
-  uint32_t done_chip_ms = 0;
-};
-
 struct OverviewItem {
   enum Source : uint8_t { ASSIST, SCREEN, HELPER } source = SCREEN;
   Run run = Run::IDLE;
@@ -63,26 +52,14 @@ struct OverviewItem {
 
 class TimerDonePopup;
 
-#ifdef USE_VOICE_ASSISTANT
-template<typename... Ts> class AssistLambdaAction final : public Action<Ts...> {
- public:
-  explicit AssistLambdaAction(std::function<void(const Ts &...)> fn) : fn_(std::move(fn)) {}
-  void play(const Ts &...x) override { this->fn_(x...); }
-
- private:
-  std::function<void(const Ts &...)> fn_;
-};
-#endif
-
 class Timers : public Component, public tessera::Plugin {
  public:
   static constexpr int SLOTS = 16;
-  static constexpr int MAX_ASSIST_DONE = 8;
 
   void setup() override;
   float get_setup_priority() const override { return setup_priority::DATA; }
   void on_interval(uint32_t now_ms) override;
-  void before_update() override { silence(); }
+  void before_update() override { stop_alarm_audio(); }
   bool settings(tessera::SettingsPage &page) override;
 
   void set_done(binary_sensor::BinarySensor *s) { done_ = s; }
@@ -99,13 +76,6 @@ class Timers : public Component, public tessera::Plugin {
 #endif
 #ifdef USE_VOICE_ASSISTANT
   void set_assistant(voice_assistant::VoiceAssistant *a) { assistant_ = a; }
-  void attach_assist_started();
-  void attach_assist_updated();
-  void attach_assist_cancelled();
-  void attach_assist_finished();
-  void attach_assist_tick();
-  void on_assist_changed();
-  void on_assist_finished(const voice_assistant::Timer &timer);
 #endif
   bool has_assistant() const {
 #ifdef USE_VOICE_ASSISTANT
@@ -130,6 +100,7 @@ class Timers : public Component, public tessera::Plugin {
   void silence();
   void silence_sound();
   void popup_off();
+  // The popup went by itself: the sound stops until the next timer is done, and the timers stay done.
   void popup_closed(TimerDonePopup *who);
   bool any_done() const;
   // A key tapped on a face of the slot; `entity` is the timer helper ("" for a timer on the screen).
@@ -137,6 +108,8 @@ class Timers : public Component, public tessera::Plugin {
   void press_overview_slot(int slot_index, Key key);
   // What a face of the slot shows now.
   View view(Slot &s, const char *entity, const Helper &h);
+  // The timers that are done, run or are paused, the soonest first, and those that are done alone: at most `max_items`
+  // into `out`. Both return how many there are in all, which may be more.
   int collect_overview(OverviewItem *out, int max_items);
   int collect_done(OverviewItem *out, int max_items) const;
 
@@ -144,9 +117,14 @@ class Timers : public Component, public tessera::Plugin {
   static constexpr uint32_t AUDIO_CLAIM_ID = 1;
 
   void changed();
-  void notify_done(int16_t tile);
+  // A timer is done: its popup, or for a timer on the screen (`on_screen`) its card, as the settings say.
+  void notify_done(int16_t tile, bool on_screen);
   void show_done_popup();
   void stop_alarm_audio();
+#ifdef USE_SPEAKER
+  // Whether the alarm may sound now; with an alarm volume set it claims the speaker and raises it first.
+  bool alarm_may_play();
+#endif
   // The top bar's items: the timer that ends first (or one that is done), the stopwatch that runs longest.
   tessera::BarItem timer_item();
   tessera::BarItem stopwatch_item();
@@ -159,9 +137,10 @@ class Timers : public Component, public tessera::Plugin {
   Slot slots_[SLOTS + 1];
   Helper helpers_[SLOTS + 1];
   char labels_[SLOTS + 1][64] = {};
-  AssistDone assist_done_[MAX_ASSIST_DONE];
   ESPPreferenceObject saved_;
   bool dirty_ = false, ringing_ = false;
+  bool muted_ = false;  // the popup was closed: no sound until the next timer is done
+  uint32_t lit_at_ = 0;
   uint32_t saved_at_ = 0;
   int64_t base_ms_ = 0;
   uint32_t base_millis_ = 0;
@@ -178,8 +157,6 @@ class Timers : public Component, public tessera::Plugin {
   number::Number *alarm_volume_{};
   tessera::SoundPlayer sounds_;
   uint32_t rang_at_ = 0;
-  uint32_t alarm_started_ms_ = 0;
-  bool alarm_active_ = false;
   bool audio_claimed_ = false;
   bool volume_raised_ = false;
 #endif

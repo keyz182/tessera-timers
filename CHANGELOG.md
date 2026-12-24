@@ -1,10 +1,10 @@
 # Changelog
 
 ## 0.5.0
-- **Home Assistant Assist voice timers**: when `voice_assistant` (such as `voice_assist`) is present on the same screen, Timers automatically enables `FEATURE_TIMERS` and tracks started, updated, cancelled, and finished voice timers.
-- **All timers tile & card**: new `overview` tile (`1×1` up to `4×3` or full page) and detail card showing all active, paused, and finished timers (screen, Home Assistant helpers, and Assist voice timers) with live countdowns, progress bars, inline pause/cancel for screen/helper timers, and an **Ask Assist** button.
-- **Global finished-timer popup**: new **Show popup when a timer is done** setting (on by default) wakes the screen and shows a dismissible popup over any page or screensaver when any timer finishes.
-- **Speaker volume lift (`raise_volume`) & audio coordination**: on screens with a speaker, **Timer alarm volume** raises the speaker volume while ringing and restores it when stopped, claiming audio output via `tessera::audio` (requires plugin API `0.29`).
+- **Voice timers in the list**: on a screen with **Voice assistant** (`voice_assist` 0.5.0 or newer), **All timers** and **Running timer** in the top bar also show the voice timers that run or are paused. `voice_assist` rings when one is done, as before.
+- **All timers tile & card**: new `overview` tile (`1×1` up to `4×3` or full page) and detail card showing the timers of the screen, Home Assistant helpers with a Timer tile on that screen, and voice timers, with live countdowns, progress bars, inline pause/cancel for screen/helper timers, and an **Ask Assist** button. The soonest come first; "+2" says how many do not fit.
+- **Global finished-timer popup**: new **Show popup when a timer is done** setting (off by default) wakes the screen and shows a popup over any page or screensaver when a screen or helper timer finishes. Closing the popup stops the sound; the timer stays on Done until you tap Stop.
+- **Timer alarm volume**: on a screen with a speaker, raises the volume to at least this level while a timer rings, and puts it back after. It starts at 0, which rings at the screen's own volume as before. Above 0, music stops for the alarm, and the alarm waits while the voice assistant or a doorbell uses the speaker. Needs plugin API `0.29`.
 
 ## 0.4.0
 - A new sensor in Home Assistant, **Timers done**, names the timer helpers whose timer is done, such as

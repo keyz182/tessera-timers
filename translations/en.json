@@ -43,7 +43,7 @@
   },
   "app": {
     "name": "Timers",
-    "summary": "A kitchen timer you set with +10s, +1m, +10m and +1h, a stopwatch with laps, and a live overview for screen, helper, and Assist voice timers.",
+    "summary": "A kitchen timer you set with +10s, +1m, +10m and +1h, a stopwatch with laps, and a list of all your timers.",
     "timer_name": "Timer",
     "timer_example": "Pasta, 5:46 of 8:00",
     "stopwatch_name": "Stopwatch",
@@ -54,7 +54,7 @@
     "stopwatch_card": "Stopwatch",
     "overview_card": "All timers",
     "setting_popup": "Show popup when a timer is done",
-    "setting_popup_hint": "Wake the screen and show a dismissible popup over the current page when any screen, helper, or voice timer finishes.",
+    "setting_popup_hint": "Wake the screen and show a dismissible popup over the current page when a screen or helper timer finishes.",
     "setting_opens": "Open the timer when it is done",
     "setting_opens_hint": "If the popup is off, a timer on the screen opens its card when the time is up.",
     "part_sound": "Ring when a timer is done",

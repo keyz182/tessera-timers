@@ -23,6 +23,7 @@ tessera::Card *make_overview_card(Timers *plugin);
 static constexpr uint32_t MOST_S = 24 * 3600 - 1;           // the add keys stop at 23:59:59
 static constexpr int64_t RINGS_MS = 30 * 60 * 1000;          // a timer that is done says so for half an hour at most
 static constexpr int64_t SOUNDS_MS = 60 * 1000;              // and rings for a minute, or until Stop
+static constexpr uint32_t LIT_EVERY_MS = 10000;             // its popup keeps the screen lit meanwhile
 static constexpr uint32_t SAVED_VERSION = 2;
 static constexpr uint32_t ICON_PLAY = 0xF040A, ICON_PAUSE = 0xF03E4, ICON_STOP = 0xF04DB, ICON_RESTART = 0xF0709,
                           ICON_CLOSE = 0xF0156, ICON_PLUS = 0xF0415, ICON_TIMER = 0xF051B, ICON_STOPWATCH = 0xF0996,
@@ -155,15 +156,14 @@ class TimerDonePopup : public tessera::Popup {
     plugin->silence();
   }
 
-  void on_dismiss() override {
-    plugin_->popup_closed(this);
-    plugin_->silence();
-  }
+  // Its close key, but also the screen going dark or another plugin's popup: perhaps nobody saw it. So only the sound
+  // stops; the timers stay done until Stop, or for half an hour.
+  void on_dismiss() override { plugin_->popup_closed(this); }
 
   void refresh_content() {
     if (!detail_ || !btn_) return;
     OverviewItem items[8];
-    const int n = plugin_->collect_done(items, 8);
+    const int n = plugin_->collect_done(items, 8);  // all that are done, also those past the 8
     const bool large = ui::large();
     const int gap = ui::px(large ? 14 : 10);
     std::string lines;
@@ -214,66 +214,7 @@ void Timers::setup() {
   Saved saved{};
   if (saved_.load(&saved) && saved.version == SAVED_VERSION)
     for (int i = 0; i < SLOTS; ++i) slots_[i] = saved.slots[i];
-
-#ifdef USE_VOICE_ASSISTANT
-  if (assistant_ != nullptr) assistant_->set_has_timers(true);
-#endif
 }
-
-#ifdef USE_VOICE_ASSISTANT
-void Timers::attach_assist_started() {
-  if (assistant_ == nullptr) return;
-  auto *a = new Automation<voice_assistant::Timer>(assistant_->get_timer_started_trigger());
-  a->add_action(new AssistLambdaAction<voice_assistant::Timer>([this](const voice_assistant::Timer &) { on_assist_changed(); }));
-}
-
-void Timers::attach_assist_updated() {
-  if (assistant_ == nullptr) return;
-  auto *a = new Automation<voice_assistant::Timer>(assistant_->get_timer_updated_trigger());
-  a->add_action(new AssistLambdaAction<voice_assistant::Timer>([this](const voice_assistant::Timer &) { on_assist_changed(); }));
-}
-
-void Timers::attach_assist_cancelled() {
-  if (assistant_ == nullptr) return;
-  auto *a = new Automation<voice_assistant::Timer>(assistant_->get_timer_cancelled_trigger());
-  a->add_action(new AssistLambdaAction<voice_assistant::Timer>([this](const voice_assistant::Timer &) { on_assist_changed(); }));
-}
-
-void Timers::attach_assist_finished() {
-  if (assistant_ == nullptr) return;
-  auto *a = new Automation<voice_assistant::Timer>(assistant_->get_timer_finished_trigger());
-  a->add_action(new AssistLambdaAction<voice_assistant::Timer>([this](const voice_assistant::Timer &t) { on_assist_finished(t); }));
-}
-
-void Timers::attach_assist_tick() {
-  if (assistant_ == nullptr) return;
-  auto *a = new Automation<const std::vector<voice_assistant::Timer> &>(assistant_->get_timer_tick_trigger());
-  a->add_action(new AssistLambdaAction<const std::vector<voice_assistant::Timer> &>(
-      [this](const std::vector<voice_assistant::Timer> &) { on_assist_changed(); }));
-}
-
-void Timers::on_assist_changed() { tessera::refresh(); }
-
-void Timers::on_assist_finished(const voice_assistant::Timer &timer) {
-  int slot_idx = -1;
-  for (int i = 0; i < MAX_ASSIST_DONE; ++i) {
-    if (assist_done_[i].active && !timer.id.empty() && strcmp(assist_done_[i].id, timer.id.c_str()) == 0) {
-      slot_idx = i;
-      break;
-    }
-    if (!assist_done_[i].active && slot_idx < 0) slot_idx = i;
-  }
-  if (slot_idx < 0) slot_idx = 0;
-  AssistDone &entry = assist_done_[slot_idx];
-  entry.active = true;
-  snprintf(entry.id, sizeof entry.id, "%s", timer.id.c_str());
-  snprintf(entry.name, sizeof entry.name, "%s", timer.name.c_str());
-  entry.total_s = timer.total_seconds;
-  entry.done_chip_ms = millis();
-  notify_done(-1);
-  tessera::refresh();
-}
-#endif
 
 void Timers::ask_assist() {
 #ifdef USE_VOICE_ASSISTANT
@@ -353,23 +294,13 @@ void Timers::show_done_popup() {
       tessera::PopupWidth::ALERT);
 }
 
-void Timers::notify_done(int16_t tile) {
-#ifdef USE_SPEAKER
-  alarm_active_ = true;
-  alarm_started_ms_ = millis();
-  rang_at_ = alarm_started_ms_ - 2000;
-#endif
-  if (popup_switch_ == nullptr || popup_switch_->state) {
+void Timers::notify_done(int16_t tile, bool on_screen) {
+  muted_ = false;
+  lit_at_ = millis();
+  if (popup_switch_ != nullptr && popup_switch_->state) {
     show_done_popup();
-  } else if (tile >= 0 && (opens_ == nullptr || opens_->state)) {
-    const char *entity = "";
-    for (int i = 0; i < SLOTS; ++i) {
-      if (slots_[i].tile == tile && slots_[i].kind == Kind::TIMER) {
-        entity = helpers_[i].entity;
-        break;
-      }
-    }
-    tessera::open_card(plugin_id(), "timer", entity, tile);
+  } else if (on_screen && (opens_ == nullptr || opens_->state)) {
+    tessera::open_card(plugin_id(), "timer", "", tile);
   }
 }
 
@@ -401,7 +332,7 @@ void Timers::read(Slot &s, const char *entity, JsonObjectConst data, Helper &h) 
     if (now_s && now_s + 3 >= s.finishes_at && now_s < s.finishes_at + RINGS_MS / 1000) {
       s.run = Run::DONE;
       s.done_ms = static_cast<int64_t>(s.finishes_at) * 1000;
-      notify_done(s.tile);
+      notify_done(s.tile, false);
     }
     s.finishes_at = 0;
     changed();
@@ -411,7 +342,6 @@ void Timers::read(Slot &s, const char *entity, JsonObjectConst data, Helper &h) 
 void Timers::stop_alarm_audio() {
 #ifdef USE_SPEAKER
   sounds_.stop();
-  alarm_active_ = false;
   if (volume_raised_) {
     tessera::audio::restore_volume(this);
     volume_raised_ = false;
@@ -434,13 +364,13 @@ void Timers::popup_off() {
 
 void Timers::popup_closed(TimerDonePopup *who) {
   if (popup_ == who) popup_ = nullptr;
+  muted_ = true;
+  stop_alarm_audio();
 }
 
 bool Timers::any_done() const {
   for (int i = 0; i <= SLOTS; ++i)
     if (slots_[i].kind == Kind::TIMER && slots_[i].run == Run::DONE) return true;
-  for (int i = 0; i < MAX_ASSIST_DONE; ++i)
-    if (assist_done_[i].active) return true;
   return false;
 }
 
@@ -450,12 +380,6 @@ void Timers::silence() {
     Slot &s = slots_[i];
     if (s.kind == Kind::TIMER && s.run == Run::DONE) {
       s.run = Run::IDLE;
-      any = true;
-    }
-  }
-  for (int i = 0; i < MAX_ASSIST_DONE; ++i) {
-    if (assist_done_[i].active) {
-      assist_done_[i].active = false;
       any = true;
     }
   }
@@ -681,87 +605,112 @@ View Timers::view(Slot &s, const char *entity, const Helper &h) {
 }
 
 int Timers::collect_done(OverviewItem *out, int max_items) const {
-  int count = 0;
-  for (int i = 0; i < MAX_ASSIST_DONE && count < max_items; ++i) {
-    if (!assist_done_[i].active) continue;
-    OverviewItem &item = out[count++];
-    item = OverviewItem{};
-    item.source = OverviewItem::ASSIST;
-    item.run = Run::DONE;
-    item.slot_index = -1;
-    snprintf(item.label, sizeof item.label, "%s", assist_done_[i].name[0] ? assist_done_[i].name : text("timer"));
-    item.total_s = assist_done_[i].total_s;
-    item.remaining_s = 0;
-  }
-  for (int i = 0; i <= SLOTS && count < max_items; ++i) {
+  int total = 0;
+  for (int i = 0; i <= SLOTS; ++i) {
     const Slot &s = slots_[i];
     if (s.kind != Kind::TIMER || s.run != Run::DONE) continue;
-    OverviewItem &item = out[count++];
+    if (total++ >= max_items) continue;
+    OverviewItem &item = out[total - 1];
     item = OverviewItem{};
     item.source = helpers_[i].entity[0] ? OverviewItem::HELPER : OverviewItem::SCREEN;
     item.run = Run::DONE;
     item.slot_index = static_cast<int16_t>(i);
     snprintf(item.label, sizeof item.label, "%s", label_of(i));
     item.total_s = helpers_[i].entity[0] ? helpers_[i].duration_s : s.total_s;
-    item.remaining_s = 0;
   }
-  return count;
+  return total;
+}
+
+// Done first, then what runs, then what is paused; of those the one with the least time left.
+static bool sooner(const OverviewItem &a, const OverviewItem &b) {
+  auto rank = [](Run r) { return r == Run::DONE ? 0 : r == Run::RUNNING ? 1 : 2; };
+  if (rank(a.run) != rank(b.run)) return rank(a.run) < rank(b.run);
+  return a.remaining_s < b.remaining_s;
 }
 
 int Timers::collect_overview(OverviewItem *out, int max_items) {
-  int count = collect_done(out, max_items);
+  int total = collect_done(out, max_items);
+  int count = std::min(total, max_items);
+  // Every timer is looked at, and the soonest `max_items` are kept in order: one that comes sooner pushes out the last.
+  auto keep = [&](const OverviewItem &item) {
+    total++;
+    int at = count;
+    while (at > 0 && sooner(item, out[at - 1])) --at;
+    if (at >= max_items) return;
+    if (count < max_items) ++count;
+    for (int i = count - 1; i > at; --i) out[i] = out[i - 1];
+    out[at] = item;
+  };
   const int64_t now = now_ms();
   const uint32_t now_s = static_cast<uint32_t>(now / 1000);
 
 #ifdef USE_VOICE_ASSISTANT
   if (assistant_ != nullptr) {
     for (const auto &t : assistant_->get_timers()) {
-      if (count >= max_items) break;
-      OverviewItem &item = out[count++];
-      item = OverviewItem{};
+      OverviewItem item;
       item.source = OverviewItem::ASSIST;
       item.run = t.is_active ? Run::RUNNING : Run::PAUSED;
-      item.slot_index = -1;
       snprintf(item.label, sizeof item.label, "%s", t.name.empty() ? text("timer") : t.name.c_str());
       item.remaining_s = t.seconds_left;
       item.total_s = std::max(t.total_seconds, t.seconds_left);
+      keep(item);
     }
   }
 #endif
 
-  for (int i = 0; i < SLOTS && count < max_items; ++i) {
+  for (int i = 0; i < SLOTS; ++i) {
     const Slot &s = slots_[i];
     if (s.kind != Kind::TIMER || s.run == Run::DONE) continue;
     const Helper &h = helpers_[i];
+    OverviewItem item;
+    item.slot_index = static_cast<int16_t>(i);
     if (h.entity[0]) {
       if (!h.known || !h.available || h.run == Run::IDLE) continue;
-      OverviewItem &item = out[count++];
-      item = OverviewItem{};
       item.source = OverviewItem::HELPER;
       item.run = h.run;
-      item.slot_index = static_cast<int16_t>(i);
-      snprintf(item.label, sizeof item.label, "%s", label_of(i));
       item.remaining_s = h.run == Run::RUNNING ? (now_s && h.finishes_at > now_s ? h.finishes_at - now_s : 0) : h.remaining_s;
       item.total_s = std::max(h.duration_s, item.remaining_s);
     } else if (s.run == Run::RUNNING || s.run == Run::PAUSED) {
-      OverviewItem &item = out[count++];
-      item = OverviewItem{};
       item.source = OverviewItem::SCREEN;
       item.run = s.run;
-      item.slot_index = static_cast<int16_t>(i);
-      snprintf(item.label, sizeof item.label, "%s", label_of(i));
       item.remaining_s = s.run == Run::RUNNING ? (now ? seconds_up(s.mark_ms - now) : s.total_s) : seconds_up(s.held_ms);
       item.total_s = std::max(s.total_s, item.remaining_s);
+    } else {
+      continue;
     }
+    snprintf(item.label, sizeof item.label, "%s", label_of(i));
+    keep(item);
   }
-
-  std::sort(out, out + count, [](const OverviewItem &a, const OverviewItem &b) {
-    auto rank = [](Run r) { return r == Run::DONE ? 0 : r == Run::RUNNING ? 1 : 2; };
-    if (rank(a.run) != rank(b.run)) return rank(a.run) < rank(b.run);
-    return a.remaining_s < b.remaining_s;
-  });
-  return count;
+  return total;
 }
+
+#ifdef USE_SPEAKER
+bool Timers::alarm_may_play() {
+  // At 0 the alarm follows the screen's volume and mixes over what plays, as a short sound does: it claims nothing.
+  if (alarm_volume_ == nullptr || !alarm_volume_->has_state() || alarm_volume_->state < 0.5f) {
+    if (audio_claimed_ || volume_raised_) stop_alarm_audio();
+    return true;
+  }
+  using tessera::audio::Role;
+  using tessera::audio::Side;
+  if (!audio_claimed_) {
+    // A claim of the same role takes the speaker over: it would end a voice session. The alarm waits for its end.
+    if (tessera::audio::held(Side::OUT) && tessera::audio::holder(Side::OUT) >= Role::VOICE) return false;
+    audio_claimed_ = tessera::audio::claim(Side::OUT, Role::VOICE, AUDIO_CLAIM_ID, [this]() {
+      audio_claimed_ = false;
+      sounds_.stop();
+      if (volume_raised_) {
+        tessera::audio::restore_volume(this);
+        volume_raised_ = false;
+      }
+    });
+  }
+  if (!audio_claimed_) return false;
+  if (!volume_raised_)
+    volume_raised_ = tessera::audio::raise_volume(this, std::max(0.1f, std::min(1.0f, alarm_volume_->state / 100.0f)));
+  return true;
+}
+#endif
 
 void Timers::on_interval(uint32_t now_ms_chip) {
   const int64_t now = now_ms();
@@ -775,7 +724,7 @@ void Timers::on_interval(uint32_t now_ms_chip) {
         s.run = Run::DONE;
         s.done_ms = s.mark_ms;
         changed();
-        notify_done(s.tile);
+        notify_done(s.tile, true);
       }
       if (s.run == Run::DONE && now - s.done_ms > RINGS_MS) {
         s.run = Run::IDLE;
@@ -785,49 +734,20 @@ void Timers::on_interval(uint32_t now_ms_chip) {
       sounding = sounding || (s.run == Run::DONE && now - s.done_ms < SOUNDS_MS);
     }
   }
-  for (int i = 0; i < MAX_ASSIST_DONE; ++i) {
-    if (!assist_done_[i].active) continue;
-    const uint32_t elapsed = now_ms_chip - assist_done_[i].done_chip_ms;
-    if (elapsed > static_cast<uint32_t>(RINGS_MS)) {
-      assist_done_[i].active = false;
-      tessera::refresh();
-      continue;
-    }
-    ringing = true;
-    if (elapsed < static_cast<uint32_t>(SOUNDS_MS)) sounding = true;
+  // The popup keeps the screen lit for the minute it rings, so its standby does not take the popup away unseen.
+  if (sounding && popup_ != nullptr && now_ms_chip - lit_at_ >= LIT_EVERY_MS) {
+    lit_at_ = now_ms_chip;
+    tessera::wake(this);
   }
 #ifdef USE_SPEAKER
-  if (alarm_active_) {
-    if (now_ms_chip - alarm_started_ms_ < static_cast<uint32_t>(SOUNDS_MS)) sounding = sounding || ringing;
-    else alarm_active_ = false;
-  }
-  // The alarm again every two seconds while a timer rings, unless its switch is off; Stop, +1m, Cancel or the switch
-  // ends it at once.
-  if (sound_on_ != nullptr && !sound_on_->state) sounding = false;
-  if (sounding && alarm_.length > 0) {
-    if (!audio_claimed_) {
-      audio_claimed_ = tessera::audio::claim(tessera::audio::Side::OUT, tessera::audio::Role::VOICE, AUDIO_CLAIM_ID, [this]() {
-        audio_claimed_ = false;
-        sounds_.stop();
-        alarm_active_ = false;
-        if (volume_raised_) {
-          tessera::audio::restore_volume(this);
-          volume_raised_ = false;
-        }
-      });
-    }
-    if (audio_claimed_) {
-      if (!volume_raised_ && alarm_volume_ != nullptr && alarm_volume_->has_state() && alarm_volume_->state > 0.5f) {
-        const float level = std::max(0.1f, std::min(1.0f, alarm_volume_->state / 100.0f));
-        volume_raised_ = tessera::audio::raise_volume(this, level);
-      }
-      if (!sounds_.playing() && now_ms_chip - rang_at_ >= 2000) {
-        sounds_.play(alarm_);
-        rang_at_ = now_ms_chip;
-      }
-    }
-  } else if (sounds_.playing() || audio_claimed_ || volume_raised_) {
-    stop_alarm_audio();
+  // The alarm again every two seconds while a timer rings, unless its switch is off or its popup was closed; Stop, +1m,
+  // Cancel or the switch ends it at once.
+  if (muted_ || (sound_on_ != nullptr && !sound_on_->state)) sounding = false;
+  if (!sounding) {
+    if (sounds_.playing() || audio_claimed_ || volume_raised_) stop_alarm_audio();
+  } else if (alarm_may_play() && !sounds_.playing() && now_ms_chip - rang_at_ >= 2000) {
+    sounds_.play(alarm_);
+    rang_at_ = now_ms_chip;
   }
 #endif
   if (!ringing && popup_ != nullptr) popup_off();
@@ -947,7 +867,7 @@ bool Timers::settings(tessera::SettingsPage &page) {
   if (alarm_volume_ != nullptr) {
     page.number(
         text("alarm_volume"), 0, 100, 10, "%",
-        [this] { return alarm_volume_->has_state() ? static_cast<int>(alarm_volume_->state + 0.5f) : 80; },
+        [this] { return alarm_volume_->has_state() ? static_cast<int>(alarm_volume_->state + 0.5f) : 0; },
         [this](int v) { alarm_volume_->make_call().set_value(static_cast<float>(v)).perform(); });
   }
 #endif

@@ -1,6 +1,7 @@
-# Timers: a kitchen timer, a stopwatch, and Assist voice timers on the glass. The kitchen timer is set with keys that
+# Timers: a kitchen timer, a stopwatch, and a list of all timers on the glass. The kitchen timer is set with keys that
 # add time (+10 s, +1 min, +10 min, +1 h) and runs either on the screen itself or as a timer helper of Home Assistant;
-# the stopwatch runs on the screen and keeps laps; All timers combines active screen, helper, and Assist voice timers.
+# the stopwatch runs on the screen and keeps laps; All timers lists the timers of the screen, helpers with a tile on it, and
+# the voice timers voice_assist keeps.
 id: timers
 version: 0.5.0
 api: "0.29"
@@ -37,12 +38,12 @@ tiles:
     sizes: { min: 1x1, max: 3x3 }
     memory: 2200
     example: stopwatch_example
-  # All active timers (screen, Home Assistant helpers, and Assist voice timers) in one live tile.
+  # All timers (the screen's, helpers with a tile on it, and voice timers) in one live tile.
   - id: overview
     name: overview_name
     icon: timer-outline
     sizes: { min: 1x1, max: 4x3, full: true }
-    memory: 1400
+    memory: 6200   # 12 rows of three labels and two blocks, on a full page of a large screen
     example: overview_example
 
 # The top bar, when a person places them there: the timer that ends first while one runs (red when one is done), and

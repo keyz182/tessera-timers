@@ -43,7 +43,7 @@
   },
   "app": {
     "name": "Timers",
-    "summary": "Een keukenwekker die je zet met +10s, +1m, +10m en +1u, een stopwatch met rondetijden en een overzicht voor scherm-, helper- en Assist-timers.",
+    "summary": "Een keukenwekker die je zet met +10s, +1m, +10m en +1u, een stopwatch met rondetijden en een lijst van al je timers.",
     "timer_name": "Timer",
     "timer_example": "Pasta, 5:46 van 8:00",
     "stopwatch_name": "Stopwatch",
@@ -54,7 +54,7 @@
     "stopwatch_card": "Stopwatch",
     "overview_card": "Alle timers",
     "setting_popup": "Pop-up tonen als een timer klaar is",
-    "setting_popup_hint": "Maakt het scherm wakker en toont een pop-up boven de huidige pagina als een scherm-, helper- of spraaktimer klaar is.",
+    "setting_popup_hint": "Maakt het scherm wakker en toont een pop-up boven de huidige pagina als een scherm- of helpertimer klaar is.",
     "setting_opens": "Timer openen als hij klaar is",
     "setting_opens_hint": "Als de pop-up uit staat, opent een timer op het scherm zijn kaart als de tijd om is.",
     "part_sound": "Piepen als een timer klaar is",
