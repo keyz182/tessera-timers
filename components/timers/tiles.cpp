@@ -449,6 +449,7 @@ class OverviewCard : public tessera::Card {
       r.cancel_rect = {cancel_x, y + card_pad, act_d, act_d};
 
       r.time_x_with_btns = toggle_x - ui::px(6) - time_w;
+      r.time_x_done = cancel_x - ui::px(6) - time_w;
       r.time_x_no_btns = width_ - card_pad - time_w;
       r.time = ui::label(r.box, Font::TITLE, theme::INK);
       lv_obj_set_style_text_align(r.time, LV_TEXT_ALIGN_RIGHT, 0);
@@ -520,13 +521,15 @@ class OverviewCard : public tessera::Card {
     }
     for (int i = 0; i < count_; ++i) {
       if (items_[i].slot_index < 0) continue;
-      if (hits(rows_[i].toggle_rect)) {
+      const bool done = items_[i].run == Run::DONE;
+      if (!done && hits(rows_[i].toggle_rect)) {
         plugin_->press_overview_slot(items_[i].slot_index, Key::PRIMARY);
         paint();
         return;
       }
-      if (items_[i].run != Run::DONE && hits(rows_[i].cancel_rect)) {
-        plugin_->press_overview_slot(items_[i].slot_index, Key::SECONDARY);
+      if (hits(rows_[i].cancel_rect)) {
+        // The X of a timer that is done stops it, as the main key does on its own card.
+        plugin_->press_overview_slot(items_[i].slot_index, done ? Key::PRIMARY : Key::SECONDARY);
         paint();
         return;
       }
@@ -540,7 +543,7 @@ class OverviewCard : public tessera::Card {
   struct Row {
     lv_obj_t *box{}, *icon{}, *name{}, *time{}, *track{}, *fill{}, *toggle{}, *toggle_lbl{}, *cancel{}, *cancel_lbl{};
     Rect toggle_rect, cancel_rect;
-    int name_x{0}, time_x_with_btns{0}, time_x_no_btns{0}, track_w{1};
+    int name_x{0}, time_x_with_btns{0}, time_x_done{0}, time_x_no_btns{0}, track_w{1};
   };
 
   void paint() {
@@ -591,22 +594,23 @@ class OverviewCard : public tessera::Card {
       const OverviewItem &t = items_[i];
       set_hidden(r.box, false);
       const bool controllable = t.slot_index >= 0;
-      set_hidden(r.toggle, !controllable);
-      set_hidden(r.cancel, !controllable || t.run == Run::DONE);
+      const bool done = t.run == Run::DONE;
+      // A timer that is done has only its X, at the end of the row like every other X.
+      set_hidden(r.toggle, !controllable || done);
+      set_hidden(r.cancel, !controllable);
 
-      const int tx = controllable ? r.time_x_with_btns : r.time_x_no_btns;
+      const int tx = !controllable ? r.time_x_no_btns : (done ? r.time_x_done : r.time_x_with_btns);
       lv_obj_set_x(r.time, tx);
       lv_obj_set_width(r.name, std::max(1, tx - r.name_x - ui::px(6)));
       ui::set_text(r.name, t.label[0] ? t.label : plugin_->text("timer"));
 
-      if (t.run == Run::DONE) {
+      if (done) {
         ui::set_text(r.icon, ui::icon(ICON_RINGING));
         ui::set_tone(r.icon, Tone::ALERT, theme::ACCENT);
         ui::set_text(r.time, plugin_->text("done"));
         ui::set_tone(r.time, Tone::ALERT, theme::INK);
         ui::set_fill(r.fill, Tone::ALERT, theme::ACCENT);
         lv_obj_set_width(r.fill, r.track_w);
-        if (controllable) ui::set_text(r.toggle_lbl, ui::icon(ICON_CLOSE));
       } else {
         const uint32_t ic = t.run == Run::PAUSED ? ICON_PAUSE : (t.source == OverviewItem::ASSIST ? ICON_MIC : ICON_TIMER);
         ui::set_text(r.icon, ui::icon(ic));
