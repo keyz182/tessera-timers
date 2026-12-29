@@ -298,7 +298,9 @@ void Timers::notify_done(int16_t tile, bool on_screen) {
   muted_ = false;
   lit_at_ = millis();
   if (popup_switch_ != nullptr && popup_switch_->state) {
-    show_done_popup();
+    // A popup in place of the assistant's own ends its answer, so this one waits for it (on_interval).
+    popup_due_ = assistant_busy();
+    if (!popup_due_) show_done_popup();
   } else if (on_screen && (opens_ == nullptr || opens_->state)) {
     tessera::open_card(plugin_id(), "timer", "", tile);
   }
@@ -734,6 +736,14 @@ void Timers::on_interval(uint32_t now_ms_chip) {
       sounding = sounding || (s.run == Run::DONE && now - s.done_ms < SOUNDS_MS);
     }
   }
+  const bool assistant = assistant_busy();
+  if (popup_due_ && (!ringing || !assistant)) {
+    popup_due_ = false;
+    if (ringing && popup_switch_->state) {
+      lit_at_ = now_ms_chip;
+      show_done_popup();
+    }
+  }
   // The popup keeps the screen lit for the minute it rings, so its standby does not take the popup away unseen.
   if (sounding && popup_ != nullptr && now_ms_chip - lit_at_ >= LIT_EVERY_MS) {
     lit_at_ = now_ms_chip;
@@ -742,7 +752,8 @@ void Timers::on_interval(uint32_t now_ms_chip) {
 #ifdef USE_SPEAKER
   // The alarm again every two seconds while a timer rings, unless its switch is off or its popup was closed; Stop, +1m,
   // Cancel or the switch ends it at once.
-  if (muted_ || (sound_on_ != nullptr && !sound_on_->state)) sounding = false;
+  // The voice assistant goes first at any volume: the alarm waits until its answer has been spoken.
+  if (muted_ || assistant || (sound_on_ != nullptr && !sound_on_->state)) sounding = false;
   if (!sounding) {
     if (sounds_.playing() || audio_claimed_ || volume_raised_) stop_alarm_audio();
   } else if (alarm_may_play() && !sounds_.playing() && now_ms_chip - rang_at_ >= 2000) {

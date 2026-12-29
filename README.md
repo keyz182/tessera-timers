@@ -52,7 +52,9 @@ shows the one that ends first, with several stopwatches the one that runs longes
 ## Settings
 
 On a screen with a speaker (from its board, such as the reTerminal D1001, or from another plugin) the plugin's details
-also have the part **Ring when a timer is done**, on by default, the **Timer sound** switch, and **Timer alarm volume** (0–100%). At 0%, the default, the alarm rings at the screen's own volume and mixes with music. A higher value raises the volume to at least that level while the timer rings. Music then stops, and the alarm waits while the voice assistant or a doorbell uses the speaker.
+also have the part **Ring when a timer is done**, on by default, the **Timer sound** switch, and **Timer alarm volume** (0–100%). At 0%, the default, the alarm rings at the screen's own volume and mixes with music. A higher value raises the volume to at least that level while the timer rings. Music then stops, and the alarm waits while a doorbell uses the speaker.
+
+At any volume, the alarm and the popup wait until the voice assistant has finished its answer. The alarm rings only in the first minute after the timer is done, so after a long answer the timer shows Done without a sound.
 
 On the screen's Plugins tab, the plugin's details, **Settings**:
 

@@ -84,6 +84,15 @@ class Timers : public Component, public tessera::Plugin {
     return false;
 #endif
   }
+  // Whether the voice assistant hears a question, thinks or answers. It lets go of the speaker before its answer has
+  // been spoken, so the speaker's holder does not tell. One that streams for its wake word all day long is not busy.
+  bool assistant_busy() const {
+#ifdef USE_VOICE_ASSISTANT
+    return assistant_ != nullptr && assistant_->is_running() && !assistant_->is_continuous();
+#else
+    return false;
+#endif
+  }
   void ask_assist();
 
   // The screen's clock in milliseconds since 1970, 0 until Home Assistant set it.
@@ -140,6 +149,7 @@ class Timers : public Component, public tessera::Plugin {
   ESPPreferenceObject saved_;
   bool dirty_ = false, ringing_ = false;
   bool muted_ = false;  // the popup was closed: no sound until the next timer is done
+  bool popup_due_ = false;  // a timer is done while the voice assistant is busy: its popup comes after
   uint32_t lit_at_ = 0;
   uint32_t saved_at_ = 0;
   int64_t base_ms_ = 0;
